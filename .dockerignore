@@ -1,0 +1,7 @@
+# The image needs the Dockerfile and scripts/ and nothing else. Keeping tests and
+# docs out of the context also keeps them out of the build cache key, so editing
+# the README does not invalidate a 6 GB layer.
+.git
+.github
+tests
+*.md
