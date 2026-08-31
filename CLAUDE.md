@@ -29,7 +29,8 @@ tests on every push and PR, and rebuilds daily when either upstream moves. Needs
 ## The files
 
 - `scripts/flux-entrypoint.sh` — PID 1. Seeds or refreshes the Carbon runtime,
-  reconciles upload ownership, sources Carbon's `environment.sh`, keeps upstream
+  hands uploads to the game user on the inotify event and reconciles ownership
+  periodically underneath it, sources Carbon's `environment.sh`, keeps upstream
   `runds.sh`'s contract (`${VAR}` expansion, `CONFIG_FILE_PATH`,
   `SECRET_FILE_PATH`), then runs the game as uid 10001 under `setpriv` and
   forwards signals to it.
@@ -46,10 +47,23 @@ tests on every push and PR, and rebuilds daily when either upstream moves. Needs
   `data` and `lang` are theirs. `flux_carbon_refresh_runtime` deletes and replaces
   what it touches, so adding one of those to `FLUX_CARBON_RUNTIME_DIRS` silently
   wipes a customer's configuration on the next restart.
-- **The ownership loop is not optional.** Carbon writes the `.cs` files it loads;
-  FluxOS writes uploads as root. Without the reconcile, an uploaded plugin loads
-  on no server. It needs PID 1 to be root, which is why only the game is dropped
-  to 10001.
+- **The ownership handover is not optional, and a timer cannot do it.** Carbon
+  writes the `.cs` files it loads; FluxOS writes uploads as root. Without the
+  handover, an uploaded plugin loads on no server. It needs PID 1 to be root,
+  which is why only the game is dropped to 10001. It also has to be event-driven:
+  Carbon opens an upload ~280 ms after it lands, so the 5 s reconcile always lost
+  and every upload printed an `UnauthorizedAccessException` before the plugin
+  loaded on Carbon's retry. Measured, not assumed — with `inotifywait` the
+  handover is ~5 ms.
+- **`flux_watch_owner` watches `attrib`, so its guard is load-bearing.** A file
+  can arrive correct and be chowned to root *afterwards*, which emits no `create`
+  event — that shape is why `attrib` is in the list. But our own `chown` emits
+  `attrib` too, so the "already owned by the game user, skip" check is what stops
+  the watcher feeding on its own events forever. Do not remove it as redundant.
+- **Verify a change to any of this on a real server, not the stub.** The
+  entrypoint tests pass on ownership alone; only a running Carbon shows whether
+  the exception is actually gone from the log, which is the thing the customer
+  sees.
 - **`flux_expand_args` is upstream's contract, not a nicety.** Every marketplace
   app spec built on this base passes `${RCON_PASSWORD}` and friends as literal
   arguments and expects `envsubst` to have run. Dropping it breaks every existing

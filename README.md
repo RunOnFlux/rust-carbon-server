@@ -58,12 +58,16 @@ Three things, all forced by how a Flux app is shaped:
   in at `/opt/carbon-template`, outside every mount, and seeded on first boot.
   Later boots refresh only `managed/`, `tools/` and `native/`: plugins, configs,
   data and lang are the customer's and are never touched.
-- **Uploaded plugins are loadable.** Carbon *rewrites* the `.cs` files it loads —
-  superseded copies go to `backups/` — where Oxide only ever read them. FluxOS
-  writes dashboard uploads as `root`, so without help a freshly uploaded plugin
-  fails with `Access to the path ... is denied` and never loads. PID 1 stays root
-  and hands the customer-writable directories back to the game user, at boot and
-  every few seconds after.
+- **Uploaded plugins are loadable, without an exception in the log.** Carbon
+  *rewrites* the `.cs` files it loads — superseded copies go to `backups/` —
+  where Oxide only ever read them. FluxOS writes dashboard uploads as `root`, so
+  without help a freshly uploaded plugin fails with `Access to the path ... is
+  denied` and never loads. PID 1 stays root and hands the file to the game user
+  on the inotify event itself, in single-digit milliseconds. That timing is the
+  point: Carbon's own watcher opens an upload about 280 ms after it lands, so a
+  periodic pass — the first version of this, every 5 s — always lost the race and
+  printed a stack trace at the customer before loading the plugin seconds later.
+  The periodic pass is still there underneath as the safety net.
 - **`docker stop` reaches the game.** The server runs as a child of PID 1 with
   SIGTERM forwarded, so a stop is a shutdown rather than a 10-second timeout and a
   kill.

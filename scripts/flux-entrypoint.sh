@@ -6,8 +6,8 @@
 # -nographics "$@"` - and adds the three things Carbon needs on a Flux node:
 #
 #   1. seeding the Carbon runtime into a volume that arrives empty,
-#   2. handing uploaded plugins back to the game user, because Carbon writes the
-#      .cs files it loads and FluxOS writes uploads as root,
+#   2. handing uploaded plugins back to the game user as they land, because
+#      Carbon writes the .cs files it loads and FluxOS writes uploads as root,
 #   3. forwarding SIGTERM so `docker stop` reaches the game and it saves.
 #
 # It runs as root for (2) and drops to the game user for the server itself: a
@@ -61,6 +61,18 @@ if [ "$(id -u)" -eq 0 ]; then
   # Uploads keep arriving while the server runs, so one pass at boot is not
   # enough: a plugin uploaded from the dashboard has to become loadable without
   # a restart, which is the whole point of the watcher Carbon runs.
+  #
+  # That watcher is also what makes the periodic pass insufficient on its own -
+  # it opens the file ~280 ms after it lands and throws before any timer can
+  # have run. The inotify handover below is what the customer's log depends on;
+  # the loop underneath it is the safety net for anything the events miss.
+  if flux_owner_watch_available; then
+    flux_watch_owner "$FLUX_GAME_UID" "$FLUX_GAME_GID" "$FLUX_CARBON_DIR" &
+    flux_log "handing uploads to the game user as they land (${FLUX_CARBON_USER_DIRS// /, })"
+  else
+    flux_log "inotifywait is missing: uploads wait for the ${FLUX_OWNER_FIX_INTERVAL}s reconcile"
+  fi
+
   if [ "$FLUX_OWNER_FIX_INTERVAL" -gt 0 ]; then
     (
       while true; do

@@ -87,15 +87,71 @@ flux_carbon_ensure_user_dirs() {
 # Silent on failure by design: an unwritable file is a plugin that will not load,
 # not a reason to refuse to start the server.
 flux_fix_owner() {
-  local uid="$1" gid="$2" dir base sub
+  local uid="$1" gid="$2" base dir
   shift 2
   for base in "$@"; do
-    for sub in $FLUX_CARBON_USER_DIRS; do
-      dir="${base}/${sub}"
-      [ -d "$dir" ] || continue
+    while IFS= read -r dir; do
       find "$dir" \( ! -uid "$uid" -o ! -gid "$gid" \) -exec chown "${uid}:${gid}" {} + 2>/dev/null || true
-    done
+    done < <(flux_owner_dirs "$base")
   done
+}
+
+# The customer-writable directories that actually exist under a base, one per
+# line. Both the periodic pass above and the watcher below work on exactly this
+# set, so they can never drift apart.
+flux_owner_dirs() {
+  local base="${1:-$FLUX_CARBON_DIR}" sub
+  for sub in $FLUX_CARBON_USER_DIRS; do
+    [ -d "${base}/${sub}" ] && printf '%s\n' "${base}/${sub}"
+  done
+  return 0
+}
+
+# Whether the event-driven handover can run. When it cannot, the periodic pass
+# is still there and a plugin still loads - a few seconds later, and after
+# Carbon has logged its exception.
+flux_owner_watch_available() { command -v inotifywait >/dev/null 2>&1; }
+
+# Hands a new file to the game user on the create event itself, instead of up to
+# FLUX_OWNER_FIX_INTERVAL seconds afterwards.
+#
+# The periodic pass alone cannot win: measured on a node, Carbon's own file
+# watcher opens an upload ~280 ms after it lands, so every single upload logged
+# "Access to the path ... is denied" with a stack trace and only loaded on
+# Carbon's retry seconds later. Correct in the end, alarming to read, and it put
+# a red exception in front of a customer at the exact moment they uploaded.
+#
+# chowning on `create` is deliberately early - root is usually still writing the
+# file - and that is fine: the write continues regardless of who owns it, and
+# what matters is that the file is never observable as root-owned.
+#
+# All four events are needed, because "arrives owned by root" has four shapes:
+# written in place (`create`), staged and renamed (`moved_to`), finished after
+# the create event we already handled (`close_write`), and - the one that is
+# easy to miss - created correctly and then chowned to root afterwards
+# (`attrib`), which emits no create event at all.
+#
+# Watching `attrib` is what makes the guard below load-bearing rather than an
+# optimisation: our own chown emits `attrib` too, so acting on it unconditionally
+# would feed the watcher its own events forever.
+#
+# A default ACL on the directory would be the race-free version of this, but the
+# inherited entry is neutered by the mask as soon as anything chmods the file it
+# just wrote, which is exactly what an uploader does.
+flux_watch_owner() {
+  local uid="$1" gid="$2" base="${3:-$FLUX_CARBON_DIR}" path
+  local dirs=()
+  flux_owner_watch_available || return 1
+  while IFS= read -r path; do dirs+=("$path"); done < <(flux_owner_dirs "$base")
+  [ "${#dirs[@]}" -gt 0 ] || return 1
+  inotifywait --monitor --recursive --quiet \
+      --event create --event moved_to --event close_write --event attrib \
+      --format '%w%f' "${dirs[@]}" 2>/dev/null |
+    while IFS= read -r path; do
+      [ -e "$path" ] || continue
+      [ "$(stat -c '%u:%g' "$path" 2>/dev/null)" = "${uid}:${gid}" ] && continue
+      chown -R "${uid}:${gid}" "$path" 2>/dev/null || true
+    done
 }
 
 # --- upstream runds.sh contract ---------------------------------------------

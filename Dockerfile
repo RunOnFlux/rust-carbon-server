@@ -46,6 +46,14 @@ ARG FLUX_IMAGE_VERSION=dev
 
 USER root
 
+# The ownership handover is event-driven: inotifywait chowns an upload on the
+# create event, before Carbon's file watcher opens it. Without this the fallback
+# is the periodic pass, which always loses that race by design - see
+# flux_watch_owner. The base image is Debian, and this is the only package we add.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends inotify-tools \
+ && rm -rf /var/lib/apt/lists/*
+
 # Outside every mount on purpose: a Flux volume arrives empty and is mounted over
 # /srv/rust/carbon, which would hide a runtime shipped at that path. The
 # entrypoint seeds from here on first boot and refreshes the runtime on later

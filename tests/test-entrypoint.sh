@@ -81,7 +81,7 @@ wait_ready() {
 start_container() {
   docker rm -f "${name}" >/dev/null 2>&1
   docker run -d --name "${name}" \
-    -e FLUX_OWNER_FIX_INTERVAL=2 \
+    -e FLUX_OWNER_FIX_INTERVAL="${fix_interval:-2}" \
     -v "${vol}:/srv/rust/carbon" \
     -v "${tmp}/RustDedicated:/srv/rust/RustDedicated:ro" \
     "${image}" "$@" >/dev/null 2>&1
@@ -111,15 +111,45 @@ check "the game got -batchmode -nographics and our arguments" "yes" \
 check "a \${VAR} argument was expanded, not passed through" "no" \
   "$(read_file stub-args | grep -q 'TEST_HOSTNAME' && echo yes || echo no)"
 
+# Plants a root-owned file the way FluxOS writes a dashboard upload, then polls
+# ten times a second for the handover. The deadline is what is under test: Carbon
+# opens an uploaded plugin about 280 ms after it lands, so anything slower than
+# that is a customer reading an UnauthorizedAccessException in their server log.
+upload_as_root() {
+  docker exec -u 0 "${name}" sh -c \
+    "echo '// plugin' > /srv/rust/carbon/plugins/$1 && chown 0:0 /srv/rust/carbon/plugins/$1"
+}
+handover_owner() {
+  local file="$1" deadline="$2" owner=""
+  for _ in $(seq 1 "${deadline}"); do
+    owner="$(docker exec "${name}" stat -c '%u' "/srv/rust/carbon/plugins/${file}" 2>/dev/null)"
+    [ "${owner}" = "10001" ] && break
+    sleep 0.1
+  done
+  printf '%s' "${owner}"
+}
+
 echo "ownership of an upload that arrives as root"
-docker exec -u 0 "${name}" sh -c 'echo "// plugin" > /srv/rust/carbon/plugins/Uploaded.cs && chown 0:0 /srv/rust/carbon/plugins/Uploaded.cs'
-owner=""
-for _ in $(seq 1 15); do
-  owner="$(docker exec "${name}" stat -c '%u' /srv/rust/carbon/plugins/Uploaded.cs 2>/dev/null)"
-  [ "${owner}" = "10001" ] && break
-  sleep 1
-done
-check "a root-owned upload is handed back to the game user" "10001" "${owner}"
+upload_as_root Uploaded.cs
+check "a root-owned upload is handed back to the game user" "10001" \
+  "$(handover_owner Uploaded.cs 150)"
+
+echo "the handover is the watcher, not the timer"
+# FLUX_OWNER_FIX_INTERVAL=0 disables the periodic pass entirely, so a file that
+# changes hands here can only have been changed by the inotify watcher - and it
+# has one second to do it, two hundred times the window Carbon leaves.
+fix_interval=0 start_container +server.port 28015
+if wait_ready; then
+  upload_as_root Watched.cs
+  check "with the reconcile loop off, an upload is still handed over within a second" "10001" \
+    "$(handover_owner Watched.cs 10)"
+  check "the log says the handover is event-driven" "yes" \
+    "$(docker logs "${name}" 2>&1 | grep -q 'as they land' && echo yes || echo no)"
+else
+  echo "  FAIL the server never started with the reconcile loop disabled"
+  failures=$((failures + 1))
+fi
+unset fix_interval
 
 echo "shutdown"
 docker stop -t 20 "${name}" >/dev/null 2>&1

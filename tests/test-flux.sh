@@ -95,6 +95,31 @@ for d in plugins configs data lang; do
   check "created ${d}" "yes" "$([ -d "${bare}/${d}" ] && echo yes || echo no)"
 done
 
+echo "flux_owner_dirs"
+own="${tmp}/vol-own"
+mkdir -p "${own}/plugins" "${own}/configs"   # data and lang deliberately absent
+check "only the directories that exist are listed" "${own}/plugins ${own}/configs" \
+  "$(flux_owner_dirs "${own}" | tr '\n' ' ' | sed 's/ $//')"
+check "a base with none of them lists nothing, and is not an error" "" \
+  "$(flux_owner_dirs "${tmp}/nope")"
+
+echo "flux_owner_watch_available"
+# The watcher degrades to the periodic pass rather than failing the boot, so what
+# matters is that its absence is reported and nothing throws.
+stub="${tmp}/stub-bin"
+mkdir -p "${stub}"
+watch_available_with_path() {
+  PATH="$1" "${BASH}" -c "source '${repo_root}/scripts/flux-lib.sh'; flux_owner_watch_available; echo \$?"
+}
+check "a missing inotifywait is reported, not fatal" "1" "$(watch_available_with_path "${stub}")"
+printf '#!/bin/sh\nexit 0\n' > "${stub}/inotifywait"
+chmod 0755 "${stub}/inotifywait"
+check "a present inotifywait is reported" "0" "$(watch_available_with_path "${stub}")"
+# Nothing to watch has to return, not block: PID 1 backgrounds this call, and a
+# watcher that hangs on an empty list would keep a process alive doing nothing.
+check "watching a base with no user directories returns" "1" \
+  "$(PATH="${stub}:${PATH}" "${BASH}" -c "source '${repo_root}/scripts/flux-lib.sh'; flux_watch_owner 10001 10001 '${tmp}/nope' >/dev/null 2>&1; echo \$?")"
+
 echo "flux_expand_args"
 export RCON_PASSWORD="s3cret" SERVER_HOSTNAME="Flux Rust"
 # shellcheck disable=SC2016  # the literal ${VAR} is the input under test
