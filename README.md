@@ -92,7 +92,7 @@ Two upstreams, pinned differently because they version differently:
 | base image | `pfeiffermax/rust-game-server:build-NNNNNNNN` | immutable per Facepunch build; the workflow resolves the newest and bumps it |
 | Carbon | `production_build` | a **moving** tag, republished in place; the version actually built is read from `Carbon.Linux.Release.info` and recorded as a label |
 
-`.github/workflows/rebuild-on-new-release.yml` runs daily and rebuilds when either
+`.github/workflows/rebuild-on-new-release.yml` runs hourly and rebuilds when either
 one moves. Neither `:latest` nor Carbon's `edge`/`experimental`/`rustbeta` builds
 are ever used: a Flux app pinned to a rolling tag gets every customer's container
 rebuilt onto unreleased code.

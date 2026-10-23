@@ -15,8 +15,10 @@ name: Test, and rebuild when either upstream moves
 
 on:
   schedule:
-    # Daily. It costs two API calls on the days nothing moved.
-    - cron: '0 6 * * *'
+    # Hourly. A Facepunch update makes every client refuse servers still on the
+    # previous build, so a daily check left Carbon servers unjoinable for up to a
+    # day. It costs two API calls on the hours nothing moved.
+    - cron: '17 * * * *'
   push:
     branches:
       - main
