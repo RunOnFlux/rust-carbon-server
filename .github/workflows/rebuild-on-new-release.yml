@@ -47,8 +47,11 @@ jobs:
       # Pinned to the same shellcheck the README tells you to run locally: the one
       # in the runner's apt repository is older and reports a different set of
       # infos, so pinning is what makes "lint is clean on my machine" mean anything.
+      # A version tag, not :stable: build needs this job, and on 2026-12-03 a new
+      # rule arriving under :stable failed the hourly run with no code change,
+      # holding back the rebuild for a new game build. Bump it on purpose.
       - name: Shellcheck
-        run: docker run --rm -v "$PWD:/mnt" -w /mnt koalaman/shellcheck:stable -x scripts/*.sh tests/*.sh
+        run: docker run --rm -v "$PWD:/mnt" -w /mnt koalaman/shellcheck:v0.11.0 -x scripts/*.sh tests/*.sh
 
       - name: Unit tests
         run: ./tests/test-flux.sh

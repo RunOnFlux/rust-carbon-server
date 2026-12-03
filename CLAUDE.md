@@ -19,7 +19,7 @@ subprocess into compiling or loading a plugin puts the image back where Oxide is
 ./tests/test-flux.sh                                 # pure logic, no docker, no server
 docker build -t rust-carbon-server:local .
 ./tests/test-entrypoint.sh rust-carbon-server:local  # PID 1 + seeding + ownership + stop
-docker run --rm -v "$PWD:/mnt" -w /mnt koalaman/shellcheck:stable -x scripts/*.sh tests/*.sh
+docker run --rm -v "$PWD:/mnt" -w /mnt koalaman/shellcheck:v0.11.0 -x scripts/*.sh tests/*.sh
 ```
 
 CI (`.github/workflows/rebuild-on-new-release.yml`) runs shellcheck and the unit
