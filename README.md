@@ -80,7 +80,7 @@ The game itself still runs as uid 10001, the user the base image uses.
 ./tests/test-flux.sh                                 # pure logic, no docker
 docker build -t rust-carbon-server:local .
 ./tests/test-entrypoint.sh rust-carbon-server:local  # PID 1 against a stub server
-docker run --rm -v "$PWD:/mnt" -w /mnt koalaman/shellcheck:stable -x scripts/*.sh tests/*.sh
+docker run --rm -v "$PWD:/mnt" -w /mnt koalaman/shellcheck:v0.11.0 -x scripts/*.sh tests/*.sh
 ```
 
 ## Versions
