@@ -72,7 +72,7 @@ docker volume create "${vol}" >/dev/null
 wait_ready() {
   for _ in $(seq 1 40); do
     docker exec "${name}" test -f /srv/rust/carbon/data/stub-ready 2>/dev/null && return 0
-    docker ps --format '{{.Names}}' | grep -qx "${name}" || return 1
+    grep -qx "${name}" <<< "$(docker ps --format '{{.Names}}')" || return 1
     sleep 1
   done
   return 1
@@ -105,11 +105,11 @@ check "the plugins directory exists" "yes" \
   "$(docker exec "${name}" test -d /srv/rust/carbon/plugins && echo yes || echo no)"
 check "the game runs as the game user, not root" "10001" "$(read_file stub-uid)"
 check "the game got -batchmode -nographics and our arguments" "yes" \
-  "$(read_file stub-args | grep -q -- '-batchmode -nographics +server.hostname' && echo yes || echo no)"
+  "$(grep -q -- '-batchmode -nographics +server.hostname' <<< "$(read_file stub-args)" && echo yes || echo no)"
 # TEST_HOSTNAME is not set, so envsubst expands it to nothing: the point is that
 # the ${...} never reaches the game as a literal.
 check "a \${VAR} argument was expanded, not passed through" "no" \
-  "$(read_file stub-args | grep -q 'TEST_HOSTNAME' && echo yes || echo no)"
+  "$(grep -q 'TEST_HOSTNAME' <<< "$(read_file stub-args)" && echo yes || echo no)"
 
 # Plants a root-owned file the way FluxOS writes a dashboard upload, then polls
 # ten times a second for the handover. The deadline is what is under test: Carbon
@@ -144,7 +144,7 @@ if wait_ready; then
   check "with the reconcile loop off, an upload is still handed over within a second" "10001" \
     "$(handover_owner Watched.cs 10)"
   check "the log says the handover is event-driven" "yes" \
-    "$(docker logs "${name}" 2>&1 | grep -q 'as they land' && echo yes || echo no)"
+    "$(grep -q 'as they land' <<< "$(docker logs "${name}" 2>&1)" && echo yes || echo no)"
 else
   echo "  FAIL the server never started with the reconcile loop disabled"
   failures=$((failures + 1))
